@@ -32,25 +32,41 @@ function doPost(e) {
 
     const orderId = String(body.orderId || "");
     if (!orderId) return json_({ ok: false });
-    if (orderExists_(sheet, map.orderId, orderId)) return json_({ ok: true, duplicate: true });
 
     const row = HEADERS.map((header) => {
       if (header === "trackingCode" || header === "trackingSentAt" || header === "notes") return "";
       if (header === "quantity" || header === "totalCents") return Number(body[header]);
-      return body[header] === undefined || body[header] === null ? "" : String(body[header]);
+      return body[header] === undefined || body[header] === null ? "" : asText_(body[header]);
     });
 
-    const width = Math.max(sheet.getLastColumn(), HEADERS.length);
-    const line = new Array(width).fill("");
-    HEADERS.forEach((header, index) => {
-      const column = map[header];
-      if (column !== undefined) line[column] = row[index];
-    });
-    sheet.appendRow(line);
-    return json_({ ok: true });
+    // Simultaneous deliveries must not both pass the duplicate check.
+    const lock = LockService.getScriptLock();
+    lock.waitLock(10000);
+    try {
+      if (orderExists_(sheet, map.orderId, orderId)) return json_({ ok: true, duplicate: true });
+
+      const width = Math.max(sheet.getLastColumn(), HEADERS.length);
+      const line = new Array(width).fill("");
+      HEADERS.forEach((header, index) => {
+        const column = map[header];
+        if (column !== undefined) line[column] = row[index];
+      });
+      sheet.appendRow(line);
+      SpreadsheetApp.flush();
+      return json_({ ok: true });
+    } finally {
+      lock.releaseLock();
+    }
   } catch (error) {
     return json_({ ok: false });
   }
+}
+
+// Buyer input must never run as a formula. Sheets hides the added apostrophe,
+// and would swallow a real leading one such as 's-Hertogenbosch without it.
+function asText_(value) {
+  const text = String(value);
+  return /^[=+\-@'\t\r\n]/.test(text) ? "'" + text : text;
 }
 
 function headerMap_(sheet) {
@@ -77,7 +93,6 @@ function json_(payload) {
   );
 }
 
-const copyTo_ = "v.abrahamian@hotmail.com";
 const serif_ = "Georgia, 'Iowan Old Style', 'Palatino Linotype', serif";
 const sans_ = "Helvetica, Arial, sans-serif";
 
@@ -117,7 +132,7 @@ function sendTracking_(sheet, map, row, code) {
   const props = PropertiesService.getScriptProperties();
   const key = String(props.getProperty("RESEND_API_KEY") || "").trim();
   const from = String(props.getProperty("RESEND_FROM") || "").trim();
-  const replyTo = String(props.getProperty("MERCHANT_ORDER_EMAIL") || "").trim();
+  const replyTo = String(props.getProperty("ORDER_EMAIL") || "").trim();
   if (!key || !from || !replyTo) {
     writeCell_(sheet, map, row, "notes", "email is not configured");
     return;
@@ -143,7 +158,6 @@ function sendTracking_(sheet, map, row, code) {
     text: trackingText_(order, trackUrl),
     reply_to: replyTo,
   };
-  if (email.toLowerCase() !== copyTo_) payload.bcc = copyTo_;
 
   try {
     const response = UrlFetchApp.fetch("https://api.resend.com/emails", {

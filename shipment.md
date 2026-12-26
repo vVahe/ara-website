@@ -93,7 +93,7 @@ POST https://api.resend.com/emails
 Authorization: Bearer RESEND_API_KEY
 from: RESEND_FROM          // orders@DOMAIN, domain verified in Resend
 to: buyer email
-reply_to: MERCHANT_ORDER_EMAIL
+reply_to: ORDER_EMAIL
 subject: Your order is on the way — {title}
 text: see template below
 ```
@@ -114,14 +114,14 @@ Track it: https://postnl.nl/tracktrace/?B={trackingCode}&D={country}&P={postalCo
 
 If the link does not open, the barcode is {trackingCode}.
 
-Questions go to {MERCHANT_ORDER_EMAIL}.
+Questions go to {ORDER_EMAIL}.
 
 {ARTIST_NAME}
 ```
 
 `size phrase` is ` (size M)` or empty. Postal code in the PostNL link has no spaces.
 
-Resend free tier is enough: 3,000 mails a month, 100 a day. Verify the sending domain before the first real order. Set `RESEND_API_KEY` and `RESEND_FROM` as Apps Script properties, not in the sheet.
+Resend free tier is enough: 3,000 mails a month, 100 a day. Verify the sending domain before the first real order. Set `RESEND_API_KEY`, `RESEND_FROM` and `ORDER_EMAIL` as Apps Script properties, not in the sheet.
 
 ## 6. What the buyer receives, and when
 
@@ -132,7 +132,8 @@ Resend free tier is enough: 3,000 mails a month, 100 a day. Verify the sending d
 ## 7. Failures
 
 - Webhook cannot reach the sheet: Mollie retries. No row, no merchant mail yet. Check the Vercel log.
-- Row written, merchant mail failed: row exists, Mollie may retry, sheet idempotency prevents a second row. Send yourself the missing merchant mail by hand if needed.
+- Row written, order mail failed: the webhook answers 500 and Mollie retries. The sheet adds no second row, and Resend idempotency keys stop a second copy of a mail that did go out. After 23 hours the webhook stops resending; send it by hand if needed.
+- Refunded, charged-back, or older than 48 hours: the webhook ignores the payment and writes nothing.
 - Tracking mail failed: `notes` has the error, `trackingSentAt` empty. Fix the cause, clear nothing else, re-edit the code or re-run the function on that row.
 - Wrong address: do not automate a fix. Note it in `notes`. If PostNL returns it, refund in the Mollie dashboard.
 

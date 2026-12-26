@@ -4,7 +4,6 @@ import type { PaidOrder } from "@/lib/mollie";
 
 const serif = "Georgia, 'Iowan Old Style', 'Palatino Linotype', serif";
 const sans = "Helvetica, Arial, sans-serif";
-const copyTo = "v.abrahamian@hotmail.com";
 
 function escapeHtml(value: string) {
   return value
@@ -112,29 +111,29 @@ function buyerHtml(order: PaidOrder) {
 </html>`;
 }
 
-async function sendResend(body: Record<string, string>) {
+async function sendResend(idempotencyKey: string, body: Record<string, string>) {
   const key = process.env.RESEND_API_KEY?.trim();
   const from = process.env.RESEND_FROM?.trim();
   if (!key || !from) throw new Error("email is not configured");
 
-  const bcc = body.to.trim().toLowerCase() === copyTo ? undefined : copyTo;
   const response = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: {
       Authorization: `Bearer ${key}`,
       "Content-Type": "application/json",
+      "Idempotency-Key": idempotencyKey,
     },
-    body: JSON.stringify({ from, ...body, ...(bcc ? { bcc } : {}) }),
+    body: JSON.stringify({ from, ...body }),
   });
 
   if (!response.ok) throw new Error(`email failed: ${response.status}`);
 }
 
 export async function sendBuyerEmail(order: PaidOrder) {
-  const replyTo = process.env.MERCHANT_ORDER_EMAIL?.trim();
+  const replyTo = process.env.ORDER_EMAIL?.trim();
   if (!replyTo) throw new Error("buyer email is not configured");
 
-  await sendResend({
+  await sendResend(`buyer/${order.orderId}`, {
     to: order.email,
     subject: "Your ARA order",
     html: buyerHtml(order),
@@ -144,7 +143,7 @@ export async function sendBuyerEmail(order: PaidOrder) {
 }
 
 export async function sendMerchantEmail(order: PaidOrder) {
-  const to = process.env.MERCHANT_ORDER_EMAIL?.trim();
+  const to = process.env.ORDER_EMAIL?.trim();
   if (!to) throw new Error("merchant email is not configured");
 
   const items = order.lines.map(
@@ -164,7 +163,7 @@ export async function sendMerchantEmail(order: PaidOrder) {
     order.country,
   ].join("\n");
 
-  await sendResend({
+  await sendResend(`merchant/${order.orderId}`, {
     to,
     subject: `Order ${order.orderId} — ${order.title}`,
     text,

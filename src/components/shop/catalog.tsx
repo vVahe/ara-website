@@ -27,7 +27,7 @@ type ResolvedLine = CartLine & { product: Product };
 function resolveLines(lines: CartLine[], products: Product[]) {
   return lines.flatMap((line) => {
     const product = products.find((item) => item.id === line.productId);
-    if (!product) return [];
+    if (!product || product.hidden) return [];
     if (product.sizes.length > 0 && !product.sizes.includes(line.size)) return [];
     if (product.sizes.length === 0 && line.size !== "") return [];
     return [{ ...line, product }];

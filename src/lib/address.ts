@@ -16,7 +16,8 @@ const limits: Record<AddressField, number> = {
   city: 80,
 };
 
-const wordsPattern = /^(?=.*\p{L})[\p{L}]+(?:[ '\u2019-][\p{L}]+)*$/u;
+// Must contain a letter. Allows 's-Hertogenbosch, J. Jansen, Bergen (NH) and combining marks.
+const wordsPattern = /^(?=.*\p{L})[\p{L}\p{M} .,'\u2018\u2019()/-]+$/u;
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const postalPattern = /^[\p{L}\p{N}][\p{L}\p{N} -]*$/u;
 

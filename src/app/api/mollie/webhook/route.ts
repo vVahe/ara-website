@@ -3,6 +3,11 @@ import { readPaidOrder } from "@/lib/mollie";
 import { appendOrder } from "@/lib/sheet";
 
 const seen = new Set<string>();
+const resendWindowMs = 23 * 60 * 60 * 1000;
+
+function errorMessage(error: unknown) {
+  return error instanceof Error ? error.message : "error";
+}
 
 export async function POST(request: Request) {
   const form = await request.formData().catch(() => null);
@@ -17,35 +22,23 @@ export async function POST(request: Request) {
   if (order === "ignore") return new Response(null, { status: 200 });
   if (order === "retry") return new Response(null, { status: 500 });
 
+  let duplicate: boolean;
   try {
-    const sheet = await appendOrder(order);
-    if (!sheet.duplicate) {
-      try {
-        await sendMerchantEmail(order);
-      } catch (error) {
-        console.error(
-          "merchant email failed",
-          order.orderId,
-          error instanceof Error ? error.message : "error",
-        );
-      }
-      try {
-        await sendBuyerEmail(order);
-      } catch (error) {
-        console.error(
-          "buyer email failed",
-          order.orderId,
-          error instanceof Error ? error.message : "error",
-        );
-      }
-    }
+    ({ duplicate } = await appendOrder(order));
   } catch (error) {
-    console.error(
-      "sheet append failed",
-      order.orderId,
-      error instanceof Error ? error.message : "error",
-    );
+    console.error("sheet append failed", order.orderId, errorMessage(error));
     return new Response(null, { status: 500 });
+  }
+
+  // A retry finds the row already there but may still owe an email. Resend drops
+  // repeats by idempotency key for 24 hours, so never resend after that.
+  if (!duplicate || Date.now() - Date.parse(order.paidAt) < resendWindowMs) {
+    const results = await Promise.allSettled([sendMerchantEmail(order), sendBuyerEmail(order)]);
+    const failures = results.filter((result) => result.status === "rejected");
+    for (const failure of failures) {
+      console.error("order email failed", order.orderId, errorMessage(failure.reason));
+    }
+    if (failures.length > 0) return new Response(null, { status: 500 });
   }
 
   seen.add(id);

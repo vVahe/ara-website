@@ -13,6 +13,9 @@ import type { CheckoutInput } from "@/lib/orders";
 
 const api = "https://api.mollie.com/v2/payments";
 
+// Mollie stops retrying after 26 hours. A later call is a refund, chargeback or replay.
+const newOrderWindowMs = 48 * 60 * 60 * 1000;
+
 export type PaidOrder = {
   paymentId: string;
   paidAt: string;
@@ -135,6 +138,11 @@ function amountCents(amount: unknown) {
   return Number(match[1]) * 100 + Number(match[2]);
 }
 
+function hasAmount(amount: unknown) {
+  if (!amount || typeof amount !== "object") return false;
+  return Number((amount as { value?: unknown }).value) > 0;
+}
+
 function paidOrder(
   payment: { id: string; paidAt: string },
   metadata: unknown,
@@ -211,10 +219,17 @@ export async function readPaidOrder(paymentId: string): Promise<PaidOrder | "ign
     paidAt?: string;
     amount?: unknown;
     metadata?: unknown;
+    amountRefunded?: unknown;
+    amountChargedBack?: unknown;
   };
 
   if (payment.status !== "paid") return "ignore";
   if (!payment.id || !payment.paidAt) return "retry";
+  if (hasAmount(payment.amountRefunded) || hasAmount(payment.amountChargedBack)) return "ignore";
+  if (Date.now() - Date.parse(payment.paidAt) > newOrderWindowMs) {
+    console.warn("ignoring webhook for an old paid payment", payment.id);
+    return "ignore";
+  }
 
   const shippingCents = Number(metaString(payment.metadata, "shippingCents"));
   const totalCents = Number(metaString(payment.metadata, "totalCents"));

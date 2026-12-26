@@ -271,7 +271,7 @@ Env:
 ```
 MOLLIE_API_KEY=
 NEXT_PUBLIC_SITE_URL=
-MERCHANT_ORDER_EMAIL=
+ORDER_EMAIL=
 RESEND_API_KEY=
 RESEND_FROM=
 SHEET_WEBHOOK_URL=
@@ -311,10 +311,10 @@ Webhook rules:
 - Act only when `status === "paid"`. Ignore `open`, `pending`, `expired`, `canceled`, `failed`.
 - Idempotency: before appending, the sheet endpoint must no-op if `orderId` already exists. The Next route also keeps a short-lived guard if easy, but the sheet is the real lock. Mollie retries webhooks.
 - On first paid event: POST the order to `SHEET_WEBHOOK_URL` with header `x-sheet-secret`, then send the merchant email.
-- Respond 200 quickly after those two succeed. If the sheet fails, respond 500 so Mollie retries. If the sheet succeeded and the email failed, still respond 200 and log the email failure, so a retry does not duplicate the row. The sheet's idempotency makes a retry safe anyway. Prefer 500 until the sheet has accepted the row.
+- Respond 200 quickly after those two succeed. If the sheet fails, respond 500 so Mollie retries. If the sheet succeeded and an email failed, respond 500 so Mollie retries. The sheet's idempotency and Resend idempotency keys make that safe. Do not resend after 23 hours. Ignore refunded, charged-back, and older than 48 hours payments.
 - Never decrement stock in git.
 
-Merchant email, via Resend, to `MERCHANT_ORDER_EMAIL`:
+Merchant email, via Resend, to `ORDER_EMAIL`:
 
 - subject: `Order {orderId} — {title}`
 - body: item, size, qty, total, Mollie payment id, and the full shipping address

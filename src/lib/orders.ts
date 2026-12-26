@@ -63,7 +63,7 @@ export function parseCheckout(body: unknown): CheckoutInput | CheckoutRejection 
     if (!raw || typeof raw !== "object") return { error: "Check the cart and try again." };
     const line = raw as Record<string, unknown>;
     const product = products.find((item) => item.id === line.productId);
-    if (!product || product.currency !== "EUR" || !Number.isInteger(product.priceCents) || product.priceCents < 0) {
+    if (!product || product.hidden || product.currency !== "EUR" || !Number.isInteger(product.priceCents) || product.priceCents < 0) {
       return { error: "An item in the cart is no longer for sale." };
     }
     const title = productName(product);
